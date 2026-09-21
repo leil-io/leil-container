@@ -3,14 +3,17 @@ set -e
 
 
 usage() {
-  echo "Usage: $0 --leilfs-version <version> --distro <distro> [--hub-user <dockerhub-user>] [--channel <stable|staging|experimental>] [--smoke-test] [--no-push | --push-only]"
+  echo "Usage: $0 --leilfs-version <version> --distro <distro> [--hub-user <dockerhub-user>] [--channel <stable|staging|experimental>] [--image-tag <tag>] [--smoke-test] [--no-push | --push-only]"
   echo "Publishes each component image to its own Docker Hub repository."
   echo "If --hub-user is not provided, defaults to leilfs"
   echo "If --channel is not provided, defaults to stable"
+  echo "--image-tag replaces the LeilFS version in the published tags, which keep their channel and distro suffix"
   echo "--smoke-test runs ci/smoke-test.sh and ci/uraft-test.sh against the built images before pushing"
   echo "--no-push builds the images without logging in or pushing"
   echo "--push-only pushes images a previous --no-push run built, without rebuilding them"
   echo "Example: $0 --leilfs-version 5.11.0~rc1-1 --distro 22.04 --channel staging"
+  echo "Example with a custom tag: $0 --leilfs-version 5.11.0~2026.09.18~09.59.13~branch~sha-1 --distro 24.04 --channel experimental --image-tag 5.11.0-dev"
+  echo "  publishes leil-<component>:5.11.0-dev-experimental-ubuntu-24.04"
   echo "Builds for distro $FLOATING_TAG_DISTRO also move the 'stable' (final releases)"
   echo "and 'latest' (final releases and release candidates) tags, unless they"
   echo "already point to a newer LeilFS version."
@@ -27,8 +30,19 @@ require_value() {
 docker_tag_value() {
   local value="$1"
   value="${value//[^a-zA-Z0-9_.-]/-}"
-  value="${value#[.-]}"
+  while [[ "$value" == [.-]* ]]; do
+    value="${value:1}"
+  done
   echo "$value"
+}
+
+# Prints the suffix of the image tags for a channel: <version>-<suffix>
+channel_tag_suffix() {
+  if [[ "$1" == stable ]]; then
+    echo "ubuntu-$DISTRO"
+  else
+    echo "$1-ubuntu-$DISTRO"
+  fi
 }
 
 # Prints the moving tags this build may update: 'stable' only for final
@@ -131,6 +145,11 @@ while [[ $# -gt 0 ]]; do
       BUILD=false
       shift
       ;;
+    --image-tag)
+      require_value "$@"
+      IMAGE_TAG="$2"
+      shift 2
+      ;;
     *)
       usage
       ;;
@@ -156,11 +175,32 @@ if [[ "$DOCKER_LEILFS_VERSION" != "$LEILFS_VERSION" ]]; then
   echo "Using LeilFS package version '$LEILFS_VERSION' and Docker tag version '$DOCKER_LEILFS_VERSION'."
 fi
 
+if [[ -n "$IMAGE_TAG" ]]; then
+  DOCKER_IMAGE_TAG="$(docker_tag_value "$IMAGE_TAG")"
+  if [[ -z "$DOCKER_IMAGE_TAG" ]]; then
+    echo "Error: --image-tag does not contain any Docker tag compatible characters." >&2
+    usage
+  fi
+  if [[ "$DOCKER_IMAGE_TAG" != "$IMAGE_TAG" ]]; then
+    echo "Using published image tag '$DOCKER_IMAGE_TAG' (sanitized from '$IMAGE_TAG')."
+  fi
+fi
+
 CHANNEL="$(echo "$CHANNEL" | xargs)"
 if [[ "$CHANNEL" != "stable" && "$CHANNEL" != "staging" && "$CHANNEL" != "experimental" ]]; then
   echo "Error: --channel must be one of: stable, staging, experimental." >&2
   usage
 fi
+
+# Every tag ends in the channel and distro suffix, so the whole tag is
+# checked against Docker's 128-character limit before anything is built.
+TAG_SUFFIX="$(channel_tag_suffix "$CHANNEL")"
+for tag_version in "$DOCKER_LEILFS_VERSION" "$DOCKER_IMAGE_TAG"; do
+  if [[ -n "$tag_version" && ${#tag_version} -gt $((127 - ${#TAG_SUFFIX})) ]]; then
+    echo "Error: the Docker tag for '$tag_version' would exceed 128 characters with its channel and distro suffix." >&2
+    usage
+  fi
+done
 
 # Docker Hub login if credentials are present
 if [[ "$PUSH" == true && -n "$DOCKER_USER" && -n "$DOCKER_PASS" ]]; then
@@ -170,22 +210,20 @@ fi
 build_channel() {
   local channel="$1"
   local tag_suffix
+  tag_suffix="$(channel_tag_suffix "$channel")"
   local base_image
   local leilfs_repository
 
   case "$channel" in
     stable)
-      tag_suffix="ubuntu-$DISTRO"
       base_image="leil-base:ubuntu-$DISTRO"
       leilfs_repository="saunafs-ubuntu-$DISTRO"
       ;;
     staging)
-      tag_suffix="staging-ubuntu-$DISTRO"
       base_image="leil-base:staging-ubuntu-$DISTRO"
       leilfs_repository="saunafs-ubuntu-$DISTRO-staging"
       ;;
     experimental)
-      tag_suffix="experimental-ubuntu-$DISTRO"
       base_image="leil-base:experimental-ubuntu-$DISTRO"
       leilfs_repository="saunafs-ubuntu-$DISTRO-experimental"
       ;;
@@ -237,9 +275,12 @@ build_channel() {
   fi
 
   # 3. Push all images to Docker Hub
+  # --image-tag replaces only the version part: tags keep the
+  # <version>-<channel>-ubuntu-<distro> form of the other published images
+  local publish_tag="${DOCKER_IMAGE_TAG:-$DOCKER_LEILFS_VERSION}-$tag_suffix"
   for component in master metalogger cgiserver chunkserver client uraft nfs-ganesha; do
     IMAGE="leil-$component:$DOCKER_LEILFS_VERSION-$tag_suffix"
-    REMOTE_IMAGE="$HUB_USER/leil-$component:$DOCKER_LEILFS_VERSION-$tag_suffix"
+    REMOTE_IMAGE="$HUB_USER/leil-$component:$publish_tag"
     echo "Tagging $IMAGE as $REMOTE_IMAGE"
     docker tag "$IMAGE" "$REMOTE_IMAGE"
     echo "Pushing $REMOTE_IMAGE"
