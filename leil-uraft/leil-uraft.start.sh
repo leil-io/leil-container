@@ -8,8 +8,15 @@ URAFT_CONF_SRC_DIR="/usr/share/doc/saunafs-uraft/examples"
 MASTER_CFG="${TARGET_CONF_DIR}/leil-master.cfg"
 URAFT_CFG="${TARGET_CONF_DIR}/leil-uraft.cfg"
 TARGET_DATA_DIR="/var/lib/leil"
-# Path in the image where the Dockerfile copied the pristine metadata.sfs.empty
-IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
+# The pristine empty metadata the Dockerfile copied into the image:
+# metadata.leil.empty from LeilFS 5.14 on, metadata.sfs.empty before. A new
+# node is seeded under the matching name.
+if [ -e /opt/leil/templates/metadata.leil.empty ]; then
+	METADATA_FILE="metadata.leil"
+else
+	METADATA_FILE="metadata.sfs"
+fi
+IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/${METADATA_FILE}.empty"
 SAUNAFS_USER="saunafs"
 
 # Node settings, see README.md for their meaning
@@ -90,22 +97,25 @@ fi
 
 mkdir -p "${TARGET_DATA_DIR}"
 
-# Initialize metadata.sfs from the image's template if the data directory (volume) is empty.
+# Initialize the metadata from the image's template if the data directory (volume) is empty.
 # Every node of a new cluster starts from the same empty metadata. A node
 # wiped later has an older metadata version, so it cannot win an election
 # and resynchronizes from the leader as a shadow.
 if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ]; then
-	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing 'metadata.sfs' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
-	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/metadata.sfs"
+	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing '${METADATA_FILE}' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
+	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/${METADATA_FILE}"
 fi
 
-# A lock left by an unclean shutdown blocks the master from starting.
+# A lock left by an unclean shutdown blocks the master from starting; it is
+# metadata.leil.lock or metadata.sfs.lock, after the master's data files.
 # Recovery happens on promotion, as leil-uraft-helper starts the new
 # leader with auto-recovery.
-if [ -f "${TARGET_DATA_DIR}/metadata.sfs.lock" ]; then
-	echo "Removing stale '${TARGET_DATA_DIR}/metadata.sfs.lock'..."
-	rm -f "${TARGET_DATA_DIR}/metadata.sfs.lock"
-fi
+for lock in metadata.leil.lock metadata.sfs.lock; do
+	if [ -f "${TARGET_DATA_DIR}/${lock}" ]; then
+		echo "Removing stale '${TARGET_DATA_DIR}/${lock}'..."
+		rm -f "${TARGET_DATA_DIR}/${lock}"
+	fi
+done
 
 echo "Setting final ownership for '${TARGET_CONF_DIR}' and '${TARGET_DATA_DIR}' to '${SAUNAFS_USER}'..."
 chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_CONF_DIR}"
