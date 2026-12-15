@@ -5,8 +5,15 @@ set -e # Exit immediately if a command exits with a non-zero status.
 TARGET_CONF_DIR="/etc/leil"
 DEFAULT_CONF_SRC_DIR="/usr/share/doc/saunafs-master/examples"
 TARGET_DATA_DIR="/var/lib/leil"
-# Path in the image where the Dockerfile copied the pristine metadata.sfs.empty
-IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
+# The pristine empty metadata the Dockerfile copied into the image:
+# metadata.leil.empty, or metadata.sfs.empty with older packages. A new
+# master is seeded under the matching name.
+if [ -e /opt/leil/templates/metadata.leil.empty ]; then
+	METADATA_FILE="metadata.leil"
+else
+	METADATA_FILE="metadata.sfs"
+fi
+IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/${METADATA_FILE}.empty"
 SAUNAFS_USER="saunafs"
 
 echo "Ensuring LeilFS Master directories and configurations..."
@@ -29,20 +36,29 @@ fi
 
 mkdir -p "${TARGET_DATA_DIR}"
 
-# Initialize metadata.sfs from the image's template if the data directory (volume) is empty.
+# Initialize the metadata from the image's template if the data directory (volume) is empty.
+# A master with existing metadata keeps its file names: LeilFS keeps using
+# metadata.sfs until the files are renamed by hand.
 if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ]; then
-	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing 'metadata.sfs' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
-	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/metadata.sfs"
-	echo "'metadata.sfs' initialized."
+	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing '${METADATA_FILE}' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
+	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/${METADATA_FILE}"
+	echo "'${METADATA_FILE}' initialized."
 else
-	echo "Target data directory '${TARGET_DATA_DIR}' is not empty. Skipping 'metadata.sfs' initialization."
+	echo "Target data directory '${TARGET_DATA_DIR}' is not empty. Skipping metadata initialization."
 fi
 
-# Handle potential lock file from a previous unclean shutdown
-if [ -f "${TARGET_DATA_DIR}/metadata.sfs.lock" ]; then
-	echo "Stale '${TARGET_DATA_DIR}/metadata.sfs.lock' found."
-	echo "Removing '${TARGET_DATA_DIR}/metadata.sfs.lock'..."
-	rm -f "${TARGET_DATA_DIR}/metadata.sfs.lock"
+# Handle potential lock file from a previous unclean shutdown, named
+# metadata.leil.lock or metadata.sfs.lock after the master's data files
+stale_lock_found=""
+for lock in metadata.leil.lock metadata.sfs.lock; do
+	if [ -f "${TARGET_DATA_DIR}/${lock}" ]; then
+		echo "Stale '${TARGET_DATA_DIR}/${lock}' found."
+		echo "Removing '${TARGET_DATA_DIR}/${lock}'..."
+		rm -f "${TARGET_DATA_DIR}/${lock}"
+		stale_lock_found=1
+	fi
+done
+if [ -n "${stale_lock_found}" ]; then
 	echo "Attempting recovery using 'leil-metarestore -a'..."
 	leil-metarestore -a # This command should handle its own errors or messages.
 	echo "Recovery attempt finished."
