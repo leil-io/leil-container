@@ -21,8 +21,14 @@ RUN apt-get update && \
 # Define a non-volume-mapped path for templates
 ENV SAUNAFS_TEMPLATE_DIR=/opt/leil/templates
 
+# The empty metadata file is metadata.leil.empty from LeilFS 5.14 on and
+# metadata.sfs.empty before; the template keeps its name
 RUN mkdir -p ${SAUNAFS_TEMPLATE_DIR} && \
-	cp /var/lib/leil/metadata.sfs.empty ${SAUNAFS_TEMPLATE_DIR}/metadata.sfs.empty
+	if [ -e /var/lib/leil/metadata.leil.empty ]; then \
+		cp /var/lib/leil/metadata.leil.empty ${SAUNAFS_TEMPLATE_DIR}/; \
+	else \
+		cp /var/lib/leil/metadata.sfs.empty ${SAUNAFS_TEMPLATE_DIR}/; \
+	fi
 
 COPY leil-uraft.start.sh /leil-uraft.start.sh
 RUN chmod +x /leil-uraft.start.sh
