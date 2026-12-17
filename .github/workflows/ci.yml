@@ -31,12 +31,11 @@ jobs:
       TAG_SUFFIX: ubuntu-${{ matrix.ubuntu }}
       BASE_IMAGE: leil-base:ubuntu-${{ matrix.ubuntu }}
       # The images use the /etc/leil and /var/lib/leil paths that LeilFS
-      # 5.13 introduced, so CI installs LeilFS 5.13 from the staging
+      # 5.13 introduced, so CI installs LeilFS 5.13.0 from the stable
       # repository. The NFS-Ganesha image needs an exact version, and builds
-      # from the LeilFS tag of that version: 5.13.0~rc1-1 until the 5.13.0
-      # release creates the v5.13.0 tag, then 5.13.0-1.
-      LEILFS_REPOSITORY: saunafs-ubuntu-${{ matrix.ubuntu }}-staging
-      LEILFS_PACKAGE_VERSION: ${{ github.event_name != 'schedule' && '5.13.0~rc1-1' || '' }}
+      # from the LeilFS tag of that version (v5.13.0).
+      LEILFS_REPOSITORY: saunafs-ubuntu-${{ matrix.ubuntu }}
+      LEILFS_PACKAGE_VERSION: ${{ github.event_name != 'schedule' && '5.13.0-1' || '' }}
     steps:
       - uses: actions/checkout@v5
 
