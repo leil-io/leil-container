@@ -17,6 +17,11 @@ on:
         required: true
         type: choice
         options: [stable, staging, experimental]
+      image_tag:
+        description: Optional tag to publish instead of the LeilFS version, e.g. 5.14.0-dev; the channel and distro suffix is kept
+        required: false
+        type: string
+        default: ""
       publish:
         description: Push the images to Docker Hub when the smoke test passes
         type: boolean
@@ -39,11 +44,12 @@ jobs:
       INPUT_VERSION: ${{ inputs.leilfs_version }}
       INPUT_DISTRO: ${{ inputs.distro }}
       INPUT_CHANNEL: ${{ inputs.channel }}
+      INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
     steps:
       - uses: actions/checkout@v5
 
       - name: Build and run the smoke test
-        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" --smoke-test --no-push
+        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" ${INPUT_IMAGE_TAG:+--image-tag "$INPUT_IMAGE_TAG"} --smoke-test --no-push
 
       - name: Show container logs
         if: failure()
@@ -76,6 +82,7 @@ jobs:
       INPUT_VERSION: ${{ inputs.leilfs_version }}
       INPUT_DISTRO: ${{ inputs.distro }}
       INPUT_CHANNEL: ${{ inputs.channel }}
+      INPUT_IMAGE_TAG: ${{ inputs.image_tag }}
     steps:
       - name: Refuse to publish from a branch other than main
         if: github.ref != 'refs/heads/main'
@@ -86,7 +93,7 @@ jobs:
       - uses: actions/checkout@v5
 
       - name: Build and run the smoke test
-        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" --smoke-test --no-push
+        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" ${INPUT_IMAGE_TAG:+--image-tag "$INPUT_IMAGE_TAG"} --smoke-test --no-push
 
       # Pushes the images built and tested by the previous step, without
       # rebuilding them.
@@ -94,7 +101,7 @@ jobs:
         env:
           DOCKER_USER: ${{ secrets.DOCKERHUB_USERNAME }}
           DOCKER_PASS: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" --push-only
+        run: ./publish.sh --leilfs-version "$INPUT_VERSION" --distro "$INPUT_DISTRO" --channel "$INPUT_CHANNEL" ${INPUT_IMAGE_TAG:+--image-tag "$INPUT_IMAGE_TAG"} --push-only
 
       - name: Show container logs
         if: failure()

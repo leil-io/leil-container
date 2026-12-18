@@ -17,13 +17,12 @@ RUN apt-get update && \
 	apt-get clean && rm -rf /var/lib/apt/lists/*
 
 # Handle Ubuntu 26.04 special case for uutils coreutils
-RUN --mount=target=/var/lib/apt/lists,type=cache,sharing=locked \
-    --mount=target=/var/cache/apt,type=cache,sharing=locked \
-    . /etc/os-release && \
+RUN . /etc/os-release && \
     if [ "${ID}" = "ubuntu" ] && [ "${VERSION_ID}" = "26.04" ]; then \
         echo "Ubuntu 26.04 detected: reverting uutils coreutils to GNU" && \
         apt-get update && \
-        apt-get -y install coreutils-from-gnu coreutils-from-uutils- --allow-remove-essential; \
+        apt-get -y install coreutils-from-gnu coreutils-from-uutils- --allow-remove-essential && \
+        apt-get clean && rm -rf /var/lib/apt/lists/*; \
     fi
 
 # Ensure gnupg home exists before importing key

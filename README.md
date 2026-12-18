@@ -19,7 +19,7 @@ docker pull leilfs/leil-uraft:<version>-ubuntu-<distro>
 docker pull leilfs/leil-nfs-ganesha:<version>-ubuntu-<distro>
 ```
 
-Replace `<version>` (e.g. `5.9.0-1`) and `<distro>` (e.g. `26.04`, `24.04`, or `22.04`) as needed.
+Replace `<version>` (e.g. `5.13.0-1`) and `<distro>` (e.g. `26.04`, `24.04`, or `22.04`) as needed.
 
 Example:
 
@@ -199,7 +199,9 @@ before pushing them. `--no-push` stops after building and testing, and
 `--push-only` then pushes those same images without rebuilding them.
 
 The **Publish** workflow in GitHub Actions does this for a chosen LeilFS
-version, Ubuntu version and channel. Its `publish` checkbox pushes the
+version, Ubuntu version and channel. Its optional `image_tag` input is
+passed to `publish.sh` as `--image-tag`, to publish a build under a shorter
+tag than its LeilFS version. Its `publish` checkbox pushes the
 images to Docker Hub once the smoke test passes. Publishing runs in the
 `docker-hub` environment, which holds the `DOCKERHUB_USERNAME` and
 `DOCKERHUB_TOKEN` secrets and, through its protection rules, decides who
