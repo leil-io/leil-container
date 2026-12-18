@@ -56,7 +56,12 @@ Also some (`1GB`) free space on hdd is recommended for efficient simulation of s
 
 ## Multi-Ubuntu Build & Tagging
 
-This project supports building and running for both Ubuntu 22.04 and 24.04. All images are tagged with both the LeilFS version and the Ubuntu version for clarity (e.g. `leil-master:5.8.0-1-ubuntu-24.04`).
+This project supports building and running for both Ubuntu 22.04 and 24.04. All images are tagged with both the LeilFS version and the Ubuntu version for clarity (e.g. `leil-master:5.13.0-1-ubuntu-24.04`).
+
+The images need LeilFS 5.13 or later: they use the `/etc/leil`, `/var/lib/leil`
+and `/opt/leil` directories that LeilFS 5.13 introduced, so a build that pins
+an older `LEILFS_VERSION` fails. To run images of an older release, pull them
+from Docker Hub.
 
 ### Build base images for both Ubuntu versions
 
@@ -73,17 +78,17 @@ docker build -t leil-base:ubuntu-22.04 --build-arg BASE_IMAGE=ubuntu:22.04 ./lei
 # For Ubuntu 24.04, latest LeilFS version (default)
 TAG_SUFFIX=ubuntu-24.04 BASE_IMAGE=leil-base:ubuntu-24.04 docker compose up --build
 
-# For Ubuntu 24.04, pin all components to LeilFS version 5.8.0-1
-LEILFS_VERSION=5.8.0-1 TAG_SUFFIX=ubuntu-24.04 BASE_IMAGE=leil-base:ubuntu-24.04 docker compose up --build
+# For Ubuntu 24.04, pin all components to LeilFS version 5.13.0-1
+LEILFS_VERSION=5.13.0-1 TAG_SUFFIX=ubuntu-24.04 BASE_IMAGE=leil-base:ubuntu-24.04 docker compose up --build
 
 # For Ubuntu 22.04, latest LeilFS version (default)
 TAG_SUFFIX=ubuntu-22.04 BASE_IMAGE=leil-base:ubuntu-22.04 docker compose up --build
 
-# For Ubuntu 22.04, pin all components to LeilFS version 5.8.0-1
-LEILFS_VERSION=5.8.0-1 TAG_SUFFIX=ubuntu-22.04 BASE_IMAGE=leil-base:ubuntu-22.04 docker compose up --build
+# For Ubuntu 22.04, pin all components to LeilFS version 5.13.0-1
+LEILFS_VERSION=5.13.0-1 TAG_SUFFIX=ubuntu-22.04 BASE_IMAGE=leil-base:ubuntu-22.04 docker compose up --build
 ```
 
-All images will be tagged as e.g. `leil-master:5.8.0-1-ubuntu-24.04`, `leil-client:latest-ubuntu-22.04`, etc.
+All images will be tagged as e.g. `leil-master:5.13.0-1-ubuntu-24.04`, `leil-client:latest-ubuntu-22.04`, etc.
 
 To stop and clean up:
 ```sh
@@ -392,12 +397,15 @@ which the compose files no longer mount. Started as is, the master would
 find an empty data directory and initialize a new, empty `metadata.sfs`.
 
 Before the first start with the new images, stop the cluster and rename
-those directories (the file names inside stay the same):
+those directories (the file names inside stay the same). `mv -T` fails
+instead of moving the old directory into the new one, if the new images were
+already started and created a non-empty `leil` directory; move its contents
+by hand in that case:
 
 ```sh
 docker compose down
 for dir in volumes/*/etc/saunafs volumes/*/var/lib/saunafs; do
-	[ -d "$dir" ] && sudo mv "$dir" "${dir%saunafs}leil"
+	[ -d "$dir" ] && sudo mv -T "$dir" "${dir%saunafs}leil"
 done
 ```
 
