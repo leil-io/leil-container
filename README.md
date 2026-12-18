@@ -19,7 +19,7 @@ docker pull leilfs/leil-uraft:<version>-ubuntu-<distro>
 docker pull leilfs/leil-nfs-ganesha:<version>-ubuntu-<distro>
 ```
 
-Replace `<version>` (e.g. `5.9.0-1`) and `<distro>` (e.g. `24.04` or `22.04`) as needed.
+Replace `<version>` (e.g. `5.13.0-1`) and `<distro>` (e.g. `26.04`, `24.04`, or `22.04`) as needed.
 
 Example:
 
@@ -56,16 +56,18 @@ Also some (`1GB`) free space on hdd is recommended for efficient simulation of s
 
 ## Multi-Ubuntu Build & Tagging
 
-This project supports building and running for both Ubuntu 22.04 and 24.04. All images are tagged with both the LeilFS version and the Ubuntu version for clarity (e.g. `leil-master:5.13.0-1-ubuntu-24.04`).
+This project supports building and running for Ubuntu 22.04, 24.04, and 26.04. All images are tagged with both the LeilFS version and the Ubuntu version for clarity (e.g. `leil-master:5.13.0-1-ubuntu-24.04`).
 
 The images need LeilFS 5.13 or later: they use the `/etc/leil`, `/var/lib/leil`
 and `/opt/leil` directories that LeilFS 5.13 introduced, so a build that pins
 an older `LEILFS_VERSION` fails. To run images of an older release, pull them
 from Docker Hub.
 
-### Build base images for both Ubuntu versions
+### Build base images for all Ubuntu versions
 
 ```sh
+# Ubuntu 26.04 (resolute)
+docker build -t leil-base:ubuntu-26.04 --build-arg BASE_IMAGE=ubuntu:26.04 ./leil-base
 # Ubuntu 24.04 (noble)
 docker build -t leil-base:ubuntu-24.04 --build-arg BASE_IMAGE=ubuntu:24.04 ./leil-base
 # Ubuntu 22.04 (jammy)
@@ -75,6 +77,12 @@ docker build -t leil-base:ubuntu-22.04 --build-arg BASE_IMAGE=ubuntu:22.04 ./lei
 ### Build and run the full stack for a specific Ubuntu version
 
 ```sh
+# For Ubuntu 26.04, latest LeilFS version (default)
+TAG_SUFFIX=ubuntu-26.04 BASE_IMAGE=leil-base:ubuntu-26.04 docker compose up --build
+
+# For Ubuntu 26.04, pin all components to LeilFS version 5.13.0-1
+LEILFS_VERSION=5.13.0-1 TAG_SUFFIX=ubuntu-26.04 BASE_IMAGE=leil-base:ubuntu-26.04 docker compose up --build
+
 # For Ubuntu 24.04, latest LeilFS version (default)
 TAG_SUFFIX=ubuntu-24.04 BASE_IMAGE=leil-base:ubuntu-24.04 docker compose up --build
 
@@ -162,9 +170,9 @@ whose mount is shared with the host (see
 [Client Mount on the Host](#client-mount-on-the-host)). That last check is
 skipped when the host cannot see container mounts: when the mount holding
 `$TMPDIR` is not shared, or under Docker Desktop. GitHub Actions runs it for
-Ubuntu 22.04 and 24.04 on every pull request and push to `main`, pinned to
-the LeilFS version and repository in `.github/workflows/ci.yml`, and weekly
-with the newest packages from that repository.
+Ubuntu 22.04, 24.04 and 26.04 on every pull request and push to `main`,
+pinned to the LeilFS version and repository in `.github/workflows/ci.yml`,
+and weekly with the newest packages from that repository.
 
 To run it locally, build the base image as shown above and start from empty
 `volumes/` directories:
@@ -191,7 +199,9 @@ before pushing them. `--no-push` stops after building and testing, and
 `--push-only` then pushes those same images without rebuilding them.
 
 The **Publish** workflow in GitHub Actions does this for a chosen LeilFS
-version, Ubuntu version and channel. Its `publish` checkbox pushes the
+version, Ubuntu version and channel. Its optional `image_tag` input is
+passed to `publish.sh` as `--image-tag`, to publish a build under a shorter
+tag than its LeilFS version. Its `publish` checkbox pushes the
 images to Docker Hub once the smoke test passes. Publishing runs in the
 `docker-hub` environment, which holds the `DOCKERHUB_USERNAME` and
 `DOCKERHUB_TOKEN` secrets and, through its protection rules, decides who
