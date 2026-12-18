@@ -1,7 +1,7 @@
 ARG BASE_IMAGE=leil-base:ubuntu-24.04
 FROM ${BASE_IMAGE}
 
-# Allow version pinning: --build-arg LEILFS_VERSION=5.8.0-1
+# Allow version pinning: --build-arg LEILFS_VERSION=5.13.0-1
 ARG LEILFS_VERSION=""
 LABEL io.leil.leilfs.version="${LEILFS_VERSION}"
 RUN apt-get update && \
@@ -19,10 +19,10 @@ RUN apt-get update && \
 	rm -rf /var/lib/apt/lists/*
 
 # Define a non-volume-mapped path for templates
-ENV SAUNAFS_TEMPLATE_DIR=/opt/saunafs/templates
+ENV SAUNAFS_TEMPLATE_DIR=/opt/leil/templates
 
 RUN mkdir -p ${SAUNAFS_TEMPLATE_DIR} && \
-	cp /var/lib/saunafs/metadata.sfs.empty ${SAUNAFS_TEMPLATE_DIR}/metadata.sfs.empty
+	cp /var/lib/leil/metadata.sfs.empty ${SAUNAFS_TEMPLATE_DIR}/metadata.sfs.empty
 
 COPY leil-uraft.start.sh /leil-uraft.start.sh
 RUN chmod +x /leil-uraft.start.sh

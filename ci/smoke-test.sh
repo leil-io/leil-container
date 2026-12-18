@@ -143,7 +143,7 @@ function check_nfs_read_only_default() {
 
 function check_metalogger() {
 	wait_for "the metalogger to receive changelogs" \
-		docker exec leil-metalogger test -s /var/lib/saunafs/changelog_ml.sfs
+		docker exec leil-metalogger test -s /var/lib/leil/changelog_ml.sfs
 }
 
 # A second client whose mount is shared with the host. Compose does not

@@ -19,6 +19,9 @@ ARG LEILFS_SOURCES=https://raw.githubusercontent.com/leil-io/leilfs
 # release, so they are taken from the same LeilFS release as the FSAL: its
 # tag, e.g. v5.12.0 for 5.12.0-1, or the commit an experimental version
 # names. LeilFS releases before 5.12 do not have them.
+#
+# Ganesha 15 (LeilFS 5.13 on) also needs the OpenSSL headers, which
+# ganesha-deps.txt does not list, so libssl-dev is installed with it.
 RUN apt-get update && \
 	apt-get install -y --no-install-recommends ca-certificates curl && \
 	if [ -z "$LEILFS_VERSION" ]; then \
@@ -37,7 +40,7 @@ RUN apt-get update && \
 	done && \
 	. /opt/ganesha/ganesha.env && \
 	echo "LeilFS $LEILFS_VERSION ($REF) builds its FSAL against NFS-Ganesha $GANESHA_VERSION" && \
-	grep -vE '^[[:space:]]*(#|$)' /opt/ganesha/ganesha-deps.txt | \
+	{ grep -vE '^[[:space:]]*(#|$)' /opt/ganesha/ganesha-deps.txt; echo libssl-dev; } | \
 		DEBIAN_FRONTEND=noninteractive xargs apt-get install -y --no-install-recommends && \
 	rm -rf /var/lib/apt/lists/*
 

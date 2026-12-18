@@ -1,7 +1,7 @@
 ARG BASE_IMAGE=leil-base:ubuntu-24.04
 FROM ${BASE_IMAGE}
 
-# Allow version pinning: --build-arg LEILFS_VERSION=5.8.0-1
+# Allow version pinning: --build-arg LEILFS_VERSION=5.13.0-1
 ARG LEILFS_VERSION=""
 LABEL io.leil.leilfs.version="${LEILFS_VERSION}"
 RUN apt-get update && \
