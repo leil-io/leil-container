@@ -9,6 +9,9 @@ SAUNAFS_USER="saunafs"
 # Master address, e.g. the uRaft floating IP of an HA cluster. When set,
 # it replaces the address in the configuration on every start.
 MASTER_HOST="${MASTER_HOST:-}"
+# The directories of a disk list written by the operator must be mounted,
+# unless this is 1.
+ALLOW_UNMOUNTED_DISKS="${ALLOW_UNMOUNTED_DISKS:-0}"
 
 CONFIGURED_HDD_PATHS=()
 
@@ -95,6 +98,69 @@ if [ "${HDD_CFG}" != "${DEFAULT_HDD_CFG}" ] && [ ! -f "${HDD_CFG}" ]; then
 elif [ "${HDD_CFG}" != "${DEFAULT_HDD_CFG}" ] ||
 	grep -vE '^[[:space:]]*(#|$)' "${HDD_CFG}" | grep -qvE '^[[:space:]]*/mnt/hdd[^[:space:]|/]*[[:space:]]*$'; then
 	echo "'${HDD_CFG}' lists disks of its own. Keeping it and leaving the disks as they are."
+
+	# A chunkserver that starts before a disk is mounted finds an empty
+	# directory, and reports the chunks of that disk as missing. Each line
+	# reads '[*][prefix:]/metadata/path[ | /data/path]', and is split the way
+	# the chunkserver splits it: at the first ' | '.
+	unmounted=()
+	relative=()
+	while IFS= read -r line; do
+		entry="$(sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//; s/^\*//; s/^[A-Za-z0-9_]+://' <<< "${line}")"
+		if [[ "${entry}" == *" | "* ]]; then
+			meta_path="${entry%%" | "*}"
+			data_path="${entry#*" | "}"
+		else
+			meta_path="${entry}"
+			data_path="${entry}"
+		fi
+		# The chunkserver ignores a line without a path
+		if [ -z "${meta_path}" ] || [ -z "${data_path}" ]; then
+			continue
+		fi
+		# The chunkserver looks for a relative path in its data directory,
+		# where this script cannot check it.
+		if [[ "${meta_path}" != /* ]] || [[ "${data_path}" != /* ]]; then
+			relative+=("${entry}")
+			continue
+		fi
+
+		if ! findmnt -M "${data_path}" >/dev/null 2>&1; then
+			unmounted+=("${data_path}")
+		fi
+
+		# The chunks of a disk are found through its metadata directory.
+		# Several disks may keep theirs on one file system, so a directory
+		# below a mount point will do.
+		if [ "${meta_path}" != "${data_path}" ]; then
+			meta_mount=""
+			if [ -d "${meta_path}" ]; then
+				meta_mount="$(findmnt -n -o TARGET -T "${meta_path}" 2>/dev/null | tail -n 1)"
+			fi
+			if [ -z "${meta_mount}" ] || [ "${meta_mount}" = "/" ]; then
+				unmounted+=("${meta_path}")
+			fi
+		fi
+	done < <(grep -vE '^[[:space:]]*(#|$)' "${HDD_CFG}")
+
+	if [ ${#relative[@]} -gt 0 ]; then
+		if [ "${ALLOW_UNMOUNTED_DISKS}" = "1" ]; then
+			echo "WARNING: relative paths, not checked: ${relative[*]}"
+		else
+			echo "ERROR: these entries of '${HDD_CFG}' have relative paths, which cannot be checked: ${relative[*]}"
+			echo "Give the full paths, or set ALLOW_UNMOUNTED_DISKS=1 to start without the check."
+			exit 1
+		fi
+	fi
+	if [ ${#unmounted[@]} -gt 0 ]; then
+		if [ "${ALLOW_UNMOUNTED_DISKS}" = "1" ]; then
+			echo "WARNING: not mounted, used as plain directories: ${unmounted[*]}"
+		else
+			echo "ERROR: these directories of '${HDD_CFG}' are not mounted: ${unmounted[*]}"
+			echo "Mount the disks, or set ALLOW_UNMOUNTED_DISKS=1 if they are meant to be plain directories."
+			exit 1
+		fi
+	fi
 else
 	echo "Detecting and configuring HDD paths from /mnt/hdd* ..."
 	CONFIGURED_HDD_PATHS=()

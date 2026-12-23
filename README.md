@@ -394,6 +394,7 @@ This Docker deployment is designed for ease of use and demonstration.
     - If you provide external volumes mounted to these paths in your `docker-compose.yml`, they will be used.
     - If these paths are not externally mounted, the startup script will create them as directories within the container (volatile storage) and issue a warning. This is suitable for testing but not for production data.
     - A `leil-hdd.cfg` that lists anything other than `/mnt/hdd*` directories is yours: the startup script uses it as it is and does not change the owner of those disks. This covers disks mounted elsewhere, a separate metadata path, the `zonefs:` prefix and disks marked for removal with `*`. So is a list in another file that `HDD_CONF_FILENAME` names in `leil-chunkserver.cfg`, which has to be a full path.
+    - With such a list, the chunkserver refuses to start while one of the data directories is not a mount point, or a separate metadata directory is missing or not below a mount point. The directories have to be given by their full paths. A chunkserver that starts before its disks are mounted finds empty directories and reports their chunks as missing. Set `ALLOW_UNMOUNTED_DISKS=1` if the directories are meant to be plain directories.
 
 This setup ensures that you can get a LeilFS cluster running quickly without manual configuration steps, while still allowing for persistent storage and custom configurations when needed.
 
