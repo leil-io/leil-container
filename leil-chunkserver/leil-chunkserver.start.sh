@@ -12,6 +12,26 @@ MASTER_HOST="${MASTER_HOST:-}"
 
 CONFIGURED_HDD_PATHS=()
 
+# chunkserver_cfg_value <NAME>: prints the value the chunkserver reads for a
+# setting of leil-chunkserver.cfg, or nothing. As in its parser, the value
+# ends at the end of the line or at a tab, only a comment may follow it, and
+# the last valid definition counts.
+function chunkserver_cfg_value() {
+	local LC_ALL=C
+	local definition="^[[:space:]]*${1}[[:space:]]*=[[:space:]]*([ -~]*)(.*)\$"
+	local line value found=""
+	while IFS= read -r line || [ -n "${line}" ]; do
+		[[ "${line}" =~ ${definition} ]] || continue
+		value="${BASH_REMATCH[1]}"
+		[[ "${BASH_REMATCH[2]}" =~ ^[[:space:]]*(#.*)?$ ]] || continue
+		# Without the spaces at its end
+		value="${value%"${value##*[! ]}"}"
+		[ -n "${value}" ] || continue
+		found="${value}"
+	done < "${TARGET_CONF_DIR}/leil-chunkserver.cfg"
+	echo "${found}"
+}
+
 echo "Ensuring LeilFS Chunkserver directories and configurations..."
 
 mkdir -p "${TARGET_CONF_DIR}"
@@ -53,45 +73,71 @@ if [ ! -f "${TARGET_CONF_DIR}/leil-hdd.cfg" ]; then
 	fi
 fi
 
-echo "Detecting and configuring HDD paths from /mnt/hdd* ..."
-CONFIGURED_HDD_PATHS=()
-
-# Use process substitution to read find's output in the current shell context
-# This ensures CONFIGURED_HDD_PATHS is modified in the main shell, not a subshell.
-while IFS= read -r -d $'\0' hdd_path; do
-	if [ -z "${hdd_path}" ]; then # Skip if path is empty (should not happen with find -print0)
-		continue
-	fi
-	
-	echo "Processing potential HDD path: '${hdd_path}'"
-
-	# Check if it's a mount point to provide appropriate info/warning
-	if findmnt -M "${hdd_path}" >/dev/null 2>&1; then
-		echo "INFO: '${hdd_path}' is a mount point. Assuming persistent storage provided by user."
-	else
-		echo "WARNING: '${hdd_path}' is not a mount point. Using as volatile storage. Data in this path WILL BE LOST when the container stops."
-	fi
-	
-	CONFIGURED_HDD_PATHS+=("${hdd_path}")
-done < <(find /mnt -maxdepth 1 -type d -name "hdd*" -print0 2>/dev/null || true)
-
-
-if [ ${#CONFIGURED_HDD_PATHS[@]} -eq 0 ]; then
-	echo "INFO: No HDD paths matching /mnt/hdd* were found or configured. Chunkserver will start without pre-configured disks. leil-hdd.cfg will be minimal."
-	# Create an empty leil-hdd.cfg or ensure it's empty if no HDDs found
-	# The default example leil-hdd.cfg might contain example paths, so we clear it.
-	echo "# No /mnt/hdd* paths found or configured." > "${TARGET_CONF_DIR}/leil-hdd.cfg"
-	echo "# Chunkserver will start without disks, or use internal defaults if any." >> "${TARGET_CONF_DIR}/leil-hdd.cfg"
-else
-	echo "Updating '${TARGET_CONF_DIR}/leil-hdd.cfg' with configured HDD paths..."
-	# Clear the leil-hdd.cfg and add the detected/created paths
-	> "${TARGET_CONF_DIR}/leil-hdd.cfg"
-	for hdd_path in "${CONFIGURED_HDD_PATHS[@]}"; do
-		echo "${hdd_path}" >> "${TARGET_CONF_DIR}/leil-hdd.cfg"
-	done
+# The chunkserver reads its disks from the file that HDD_CONF_FILENAME names
+# in leil-chunkserver.cfg, by default leil-hdd.cfg.
+DEFAULT_HDD_CFG="${TARGET_CONF_DIR}/leil-hdd.cfg"
+HDD_CFG="$(chunkserver_cfg_value HDD_CONF_FILENAME)"
+HDD_CFG="${HDD_CFG:-${DEFAULT_HDD_CFG}}"
+# The chunkserver would look for a relative name in its data directory, and
+# this script cannot tell which file it will find there.
+if [[ "${HDD_CFG}" != /* ]]; then
+	echo "ERROR: HDD_CONF_FILENAME names '${HDD_CFG}', a relative path. Give the full path of the file."
+	exit 1
 fi
-echo "Current leil-hdd.cfg content:"
-cat "${TARGET_CONF_DIR}/leil-hdd.cfg"
+
+# Another file than leil-hdd.cfg, and a leil-hdd.cfg that lists anything other
+# than /mnt/hdd* directories, were written by the operator. Such a list is
+# used as it is, and its disks keep their owner: this script only manages the
+# list it could have written itself, which has no directories below /mnt/hdd*
+# either.
+if [ "${HDD_CFG}" != "${DEFAULT_HDD_CFG}" ] && [ ! -f "${HDD_CFG}" ]; then
+	echo "WARNING: cannot read '${HDD_CFG}', which HDD_CONF_FILENAME names. Leaving the disks as they are."
+elif [ "${HDD_CFG}" != "${DEFAULT_HDD_CFG}" ] ||
+	grep -vE '^[[:space:]]*(#|$)' "${HDD_CFG}" | grep -qvE '^[[:space:]]*/mnt/hdd[^[:space:]|/]*[[:space:]]*$'; then
+	echo "'${HDD_CFG}' lists disks of its own. Keeping it and leaving the disks as they are."
+else
+	echo "Detecting and configuring HDD paths from /mnt/hdd* ..."
+	CONFIGURED_HDD_PATHS=()
+
+	# Use process substitution to read find's output in the current shell context
+	# This ensures CONFIGURED_HDD_PATHS is modified in the main shell, not a subshell.
+	while IFS= read -r -d $'\0' hdd_path; do
+		if [ -z "${hdd_path}" ]; then # Skip if path is empty (should not happen with find -print0)
+			continue
+		fi
+	
+		echo "Processing potential HDD path: '${hdd_path}'"
+
+		# Check if it's a mount point to provide appropriate info/warning
+		if findmnt -M "${hdd_path}" >/dev/null 2>&1; then
+			echo "INFO: '${hdd_path}' is a mount point. Assuming persistent storage provided by user."
+		else
+			echo "WARNING: '${hdd_path}' is not a mount point. Using as volatile storage. Data in this path WILL BE LOST when the container stops."
+		fi
+	
+		CONFIGURED_HDD_PATHS+=("${hdd_path}")
+	done < <(find /mnt -maxdepth 1 -type d -name "hdd*" -print0 2>/dev/null || true)
+
+
+	if [ ${#CONFIGURED_HDD_PATHS[@]} -eq 0 ]; then
+		echo "INFO: No HDD paths matching /mnt/hdd* were found or configured. Chunkserver will start without pre-configured disks. leil-hdd.cfg will be minimal."
+		# Create an empty leil-hdd.cfg or ensure it's empty if no HDDs found
+		# The default example leil-hdd.cfg might contain example paths, so we clear it.
+		echo "# No /mnt/hdd* paths found or configured." > "${TARGET_CONF_DIR}/leil-hdd.cfg"
+		echo "# Chunkserver will start without disks, or use internal defaults if any." >> "${TARGET_CONF_DIR}/leil-hdd.cfg"
+	else
+		echo "Updating '${TARGET_CONF_DIR}/leil-hdd.cfg' with configured HDD paths..."
+		# Clear the leil-hdd.cfg and add the detected/created paths
+		> "${TARGET_CONF_DIR}/leil-hdd.cfg"
+		for hdd_path in "${CONFIGURED_HDD_PATHS[@]}"; do
+			echo "${hdd_path}" >> "${TARGET_CONF_DIR}/leil-hdd.cfg"
+		done
+	fi
+fi
+if [ -f "${HDD_CFG}" ]; then
+	echo "Current content of '${HDD_CFG}':"
+	cat "${HDD_CFG}"
+fi
 
 mkdir -p "${TARGET_DATA_DIR}"
 
