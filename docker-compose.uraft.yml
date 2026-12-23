@@ -25,6 +25,8 @@ x-uraft-env: &uraft-env
   URAFT_NODES: 172.30.0.11,172.30.0.12,172.30.0.13
   URAFT_FLOATING_IP: &floating-ip 172.30.0.100
   ADMIN_PASSWORD: ${ADMIN_PASSWORD:-leilfs}
+  # This stack starts a new file system in an empty volumes/ directory
+  CREATE_EMPTY_METADATA: 1
 
 x-chunkserver: &chunkserver
   image: leil-chunkserver:${LEILFS_VERSION:-latest}-${TAG_SUFFIX:-ubuntu-24.04}

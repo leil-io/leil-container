@@ -9,6 +9,9 @@ services:
         LEILFS_VERSION: ${LEILFS_VERSION-}
     ports:
       - "29421:9421"
+    environment:
+      # This stack starts a new file system in an empty volumes/ directory
+      CREATE_EMPTY_METADATA: 1
     volumes:
       - ./volumes/leil-master/etc/leil:/etc/leil/
       - ./volumes/leil-master/var/lib/leil/:/var/lib/leil/
