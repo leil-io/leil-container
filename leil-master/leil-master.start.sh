@@ -8,6 +8,17 @@ TARGET_DATA_DIR="/var/lib/leil"
 # Path in the image where the Dockerfile copied the pristine metadata.sfs.empty
 IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
 SAUNAFS_USER="saunafs"
+# An empty data directory is only initialized when this is 1. Without it, an
+# empty directory is taken for a wrong or missing volume: a master started on
+# new metadata would serve an empty file system.
+CREATE_EMPTY_METADATA="${CREATE_EMPTY_METADATA:-0}"
+
+# Checked before anything is written to the volumes
+mkdir -p "${TARGET_DATA_DIR}"
+if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ] && [ "${CREATE_EMPTY_METADATA}" != "1" ]; then
+	echo "ERROR: '${TARGET_DATA_DIR}' is empty. Mount the directory that holds the metadata, or set CREATE_EMPTY_METADATA=1 to start a new file system."
+	exit 1
+fi
 
 echo "Ensuring LeilFS Master directories and configurations..."
 

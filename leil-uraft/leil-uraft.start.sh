@@ -16,6 +16,9 @@ SAUNAFS_USER="saunafs"
 URAFT_FLOATING_NETMASK="${URAFT_FLOATING_NETMASK:-255.255.255.0}"
 URAFT_FLOATING_IFACE="${URAFT_FLOATING_IFACE:-eth0}"
 URAFT_ELECTOR_MODE="${URAFT_ELECTOR_MODE:-0}"
+# An empty data directory is only initialized when this is 1. Without it, an
+# empty directory is taken for a wrong or missing volume.
+CREATE_EMPTY_METADATA="${CREATE_EMPTY_METADATA:-0}"
 
 for required in URAFT_ID URAFT_NODES URAFT_FLOATING_IP ADMIN_PASSWORD; do
 	if [ -z "${!required}" ]; then
@@ -23,6 +26,15 @@ for required in URAFT_ID URAFT_NODES URAFT_FLOATING_IP ADMIN_PASSWORD; do
 		exit 1
 	fi
 done
+
+# Checked before anything is written to the volumes: the configuration
+# receives the admin password, and is only made private further down.
+# An elector runs no master, so it needs no metadata to start.
+mkdir -p "${TARGET_DATA_DIR}"
+if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ] && [ "${CREATE_EMPTY_METADATA}" != "1" ] && [ "${URAFT_ELECTOR_MODE}" != "1" ]; then
+	echo "ERROR: '${TARGET_DATA_DIR}' is empty. Mount the directory that holds the metadata, or set CREATE_EMPTY_METADATA=1 to start a new file system."
+	exit 1
+fi
 
 # Replaces every active '<key> = ...' line in a config file with the given values
 set_cfg() {
