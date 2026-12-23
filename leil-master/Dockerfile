@@ -7,9 +7,9 @@ ARG LEILFS_VERSION=""
 LABEL io.leil.leilfs.version="${LEILFS_VERSION}"
 RUN apt-get update && \
 	if [ -z "$LEILFS_VERSION" ]; then \
-		apt-get install -y saunafs-master; \
+		apt-get install -y saunafs-master saunafs-adm; \
 	else \
-		apt-get install -y saunafs-master="$LEILFS_VERSION"; \
+		apt-get install -y saunafs-master="$LEILFS_VERSION" saunafs-adm="$LEILFS_VERSION"; \
 	fi && \
 	apt-get clean && \
 	rm -rf /var/lib/apt/lists/*
