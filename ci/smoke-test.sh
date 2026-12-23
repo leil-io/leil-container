@@ -41,6 +41,17 @@ NFS_CLIENT_IMAGE=ubuntu:24.04
 # shellcheck source=ci/lib.sh
 source ci/lib.sh
 
+function check_master_admin() {
+	local status
+	# Not piped into 'grep -q', which would fail the pipeline with SIGPIPE
+	# under pipefail when grep exits before reading all the output.
+	status="$(docker compose exec -T master leil-admin metadataserver-status localhost 9421)" ||
+		fail "leil-admin in the master container does not reach the master"
+	grep -q master <<< "${status}" ||
+		fail "leil-admin in the master container does not report the state of the master"
+	echo "OK: leil-admin works in the master container"
+}
+
 function check_monitoring() {
 	local page
 	page="$(curl -fsS "${CGI_URL}")" || fail "CGI server is not reachable at ${CGI_URL}"
@@ -230,6 +241,7 @@ write_file "${TEST_FILE}"
 checksum="$(file_checksum)"
 client leil fileinfo "${TEST_FILE}"
 
+check_master_admin
 check_monitoring
 check_metalogger
 check_nfs
