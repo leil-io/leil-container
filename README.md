@@ -373,6 +373,11 @@ docker run -d --name leil-client \
 
 On SELinux hosts, add `--security-opt label=disable`.
 
+A client container started before the master answers, because the master
+is still starting or the floating IP has not reached the new leader, waits
+for it, up to `MASTER_WAIT_SECONDS` (180 by default; 0 does not wait),
+before it mounts.
+
 Stopping the container unmounts `/mnt/leil`. A client killed without the
 chance to unmount, by the OOM killer or `docker kill`, leaves a dead mount
 on the host ("Transport endpoint is not connected"), and the container
