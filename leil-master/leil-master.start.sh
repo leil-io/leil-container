@@ -9,6 +9,19 @@ TARGET_DATA_DIR="/var/lib/leil"
 IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
 SAUNAFS_USER="saunafs"
 
+# Gives a directory tree to the saunafs user, unless all of it is theirs
+# already: a recursive chown on every start rewrites the owner of each file
+# for nothing.
+function chown_if_needed() {
+	local dir="${1}" foreign
+	# Assigned on its own, so that a failing find stops the start instead of
+	# passing for a tree with nothing to change
+	foreign="$(find "${dir}" \( ! -user "${SAUNAFS_USER}" -o ! -group "${SAUNAFS_USER}" \) -print -quit)"
+	if [ -n "${foreign}" ]; then
+		chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${dir}"
+	fi
+}
+
 echo "Ensuring LeilFS Master directories and configurations..."
 
 mkdir -p "${TARGET_CONF_DIR}"
@@ -49,8 +62,8 @@ if [ -f "${TARGET_DATA_DIR}/metadata.sfs.lock" ]; then
 fi
 
 echo "Setting final ownership for '${TARGET_CONF_DIR}' and '${TARGET_DATA_DIR}' to '${SAUNAFS_USER}'..."
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_CONF_DIR}"
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_DATA_DIR}"
+chown_if_needed "${TARGET_CONF_DIR}"
+chown_if_needed "${TARGET_DATA_DIR}"
 
 echo "Starting LeilFS Master..."
 # Using exec to replace the shell process with leil-master

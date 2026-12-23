@@ -6,6 +6,19 @@ TARGET_CONF_DIR="/etc/leil"
 DEFAULT_CONF_SRC_DIR="/usr/share/doc/saunafs-chunkserver/examples"
 TARGET_DATA_DIR="/var/lib/leil" # For chunkserver's own operational data/logs, if any
 SAUNAFS_USER="saunafs"
+
+# Gives a directory tree to the saunafs user, unless all of it is theirs
+# already: a recursive chown on every start rewrites the owner of each file
+# for nothing.
+function chown_if_needed() {
+	local dir="${1}" foreign
+	# Assigned on its own, so that a failing find stops the start instead of
+	# passing for a tree with nothing to change
+	foreign="$(find "${dir}" \( ! -user "${SAUNAFS_USER}" -o ! -group "${SAUNAFS_USER}" \) -print -quit)"
+	if [ -n "${foreign}" ]; then
+		chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${dir}"
+	fi
+}
 # Master address, e.g. the uRaft floating IP of an HA cluster. When set,
 # it replaces the address in the configuration on every start.
 MASTER_HOST="${MASTER_HOST:-}"
@@ -96,14 +109,14 @@ cat "${TARGET_CONF_DIR}/leil-hdd.cfg"
 mkdir -p "${TARGET_DATA_DIR}"
 
 echo "Setting final ownership for LeilFS directories and HDD paths to '${SAUNAFS_USER}'..."
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_CONF_DIR}"
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_DATA_DIR}"
+chown_if_needed "${TARGET_CONF_DIR}"
+chown_if_needed "${TARGET_DATA_DIR}"
 
 # Only chown paths that were actually configured and exist
 if [ ${#CONFIGURED_HDD_PATHS[@]} -gt 0 ]; then
 	for hdd_path in "${CONFIGURED_HDD_PATHS[@]}"; do
 		if [ -d "${hdd_path}" ]; then
-			chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${hdd_path}"
+			chown_if_needed "${hdd_path}"
 		else
 			echo "WARNING: HDD path '${hdd_path}' configured but directory does not exist. Skipping chown."
 		fi
