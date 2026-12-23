@@ -14,4 +14,7 @@ RUN apt-get update && \
 	apt-get clean && \
 	rm -rf /var/lib/apt/lists/*
 
+# The CGI server only serves pages and talks to the master over the network
+USER nobody
+
 CMD ["/usr/bin/python3", "/usr/sbin/leil-cgiserver", "-v", "-P", "9425"]
