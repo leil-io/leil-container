@@ -381,6 +381,40 @@ the container runs as a systemd service, running that command before each
 start (`ExecStartPre=-/usr/bin/umount -l /mnt/leil`) lets it recover on
 its own.
 
+## Chunkserver on Real Disks
+
+By default the chunkserver looks for its disks in `/mnt/hdd*`, which suits a
+demonstration. For disks that hold real data, write the disk list yourself.
+
+List the disks in `leil-hdd.cfg`, one per line, by their full paths:
+
+```
+/srv/leil/disk01
+/srv/leil/disk02
+```
+
+Mount the configuration, the data directory and the directory that holds the
+mount points of the disks, the last one at the same path as on the host:
+
+```shell
+docker run -d --name leil-chunkserver --network host \
+  -e MASTER_HOST=<master address or floating IP> \
+  -v /etc/leil/chunkserver:/etc/leil \
+  -v /var/lib/leil/chunkserver:/var/lib/leil \
+  -v /srv/leil:/srv/leil:rslave \
+  leilfs/leil-chunkserver:<version>-ubuntu-<distro>
+```
+
+The startup script uses such a list as it is and does not change the owner of
+the disks. They must already belong to the `saunafs` user of the image; print
+its uid and gid with
+`docker run --rm --entrypoint id leilfs/leil-chunkserver:<version>-ubuntu-<distro> saunafs`.
+A disk with another owner is marked as damaged.
+
+The container refuses to start while a listed disk is not mounted. With a
+restart policy, Docker starts it again until the disks are there, so a host
+that boots faster than its disks mount does not lose chunks.
+
 ## Data Persistence and Initialization
 
 This Docker deployment is designed for ease of use and demonstration.
