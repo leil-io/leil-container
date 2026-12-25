@@ -21,14 +21,14 @@ RUN apt-get update && \
 # Define a non-volume-mapped path for templates
 ENV SAUNAFS_TEMPLATE_DIR=/opt/leil/templates
 
-# The empty metadata file is metadata.leil.empty, or metadata.sfs.empty in
-# older packages; the template keeps its name
+# The empty metadata of the package is moved, not copied: left in
+# /var/lib/leil it makes the data directory of a container without a volume,
+# and of a new named volume, which Docker fills from the image, look used, so
+# the start script would never initialize it. The file is metadata.sfs.empty
+# up to LeilFS 5.13 and metadata.leil.empty from 5.14 on.
 RUN mkdir -p ${SAUNAFS_TEMPLATE_DIR} && \
-	if [ -e /var/lib/leil/metadata.leil.empty ]; then \
-		cp /var/lib/leil/metadata.leil.empty ${SAUNAFS_TEMPLATE_DIR}/; \
-	else \
-		cp /var/lib/leil/metadata.sfs.empty ${SAUNAFS_TEMPLATE_DIR}/; \
-	fi
+	mv /var/lib/leil/metadata.*.empty ${SAUNAFS_TEMPLATE_DIR}/ && \
+	[ -z "$(ls -A /var/lib/leil)" ]
 
 COPY leil-uraft.start.sh /leil-uraft.start.sh
 RUN chmod +x /leil-uraft.start.sh

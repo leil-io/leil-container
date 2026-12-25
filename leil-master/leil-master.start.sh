@@ -5,7 +5,7 @@ set -e # Exit immediately if a command exits with a non-zero status.
 TARGET_CONF_DIR="/etc/leil"
 DEFAULT_CONF_SRC_DIR="/usr/share/doc/saunafs-master/examples"
 TARGET_DATA_DIR="/var/lib/leil"
-# The pristine empty metadata the Dockerfile copied into the image:
+# The pristine empty metadata the Dockerfile moved out of the data directory:
 # metadata.leil.empty, or metadata.sfs.empty with older packages. A new
 # master is seeded under the matching name.
 if [ -e /opt/leil/templates/metadata.leil.empty ]; then

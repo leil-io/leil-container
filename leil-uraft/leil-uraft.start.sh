@@ -8,7 +8,7 @@ URAFT_CONF_SRC_DIR="/usr/share/doc/saunafs-uraft/examples"
 MASTER_CFG="${TARGET_CONF_DIR}/leil-master.cfg"
 URAFT_CFG="${TARGET_CONF_DIR}/leil-uraft.cfg"
 TARGET_DATA_DIR="/var/lib/leil"
-# The pristine empty metadata the Dockerfile copied into the image:
+# The pristine empty metadata the Dockerfile moved out of the data directory:
 # metadata.leil.empty, or metadata.sfs.empty with older packages. A new
 # node is seeded under the matching name.
 if [ -e /opt/leil/templates/metadata.leil.empty ]; then
