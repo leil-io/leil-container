@@ -8,14 +8,20 @@ URAFT_CONF_SRC_DIR="/usr/share/doc/saunafs-uraft/examples"
 MASTER_CFG="${TARGET_CONF_DIR}/leil-master.cfg"
 URAFT_CFG="${TARGET_CONF_DIR}/leil-uraft.cfg"
 TARGET_DATA_DIR="/var/lib/leil"
-# Path in the image where the Dockerfile copied the pristine metadata.sfs.empty
-IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
+# The pristine empty metadata the Dockerfile moved out of the data directory:
+# metadata.sfs.empty up to LeilFS 5.13, metadata.leil.empty from 5.14 on
+IMAGE_METADATA_TEMPLATE_PATH="$(ls /opt/leil/templates/metadata.*.empty)"
+# The metadata file it becomes: metadata.sfs or metadata.leil
+METADATA_FILE="$(basename "${IMAGE_METADATA_TEMPLATE_PATH%.empty}")"
 SAUNAFS_USER="saunafs"
 
 # Node settings, see README.md for their meaning
 URAFT_FLOATING_NETMASK="${URAFT_FLOATING_NETMASK:-255.255.255.0}"
 URAFT_FLOATING_IFACE="${URAFT_FLOATING_IFACE:-eth0}"
 URAFT_ELECTOR_MODE="${URAFT_ELECTOR_MODE:-0}"
+# An empty data directory is only initialized when this is 1. Without it, an
+# empty directory is taken for a wrong or missing volume.
+CREATE_EMPTY_METADATA="${CREATE_EMPTY_METADATA:-0}"
 
 for required in URAFT_ID URAFT_NODES URAFT_FLOATING_IP ADMIN_PASSWORD; do
 	if [ -z "${!required}" ]; then
@@ -23,6 +29,15 @@ for required in URAFT_ID URAFT_NODES URAFT_FLOATING_IP ADMIN_PASSWORD; do
 		exit 1
 	fi
 done
+
+# Checked before anything is written to the volumes: the configuration
+# receives the admin password, and is only made private further down.
+# An elector runs no master, so it needs no metadata to start.
+mkdir -p "${TARGET_DATA_DIR}"
+if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ] && [ "${CREATE_EMPTY_METADATA}" != "1" ] && [ "${URAFT_ELECTOR_MODE}" != "1" ]; then
+	echo "ERROR: '${TARGET_DATA_DIR}' is empty. Mount the directory that holds the metadata, or set CREATE_EMPTY_METADATA=1 to start a new file system."
+	exit 1
+fi
 
 # Replaces every active '<key> = ...' line in a config file with the given values
 set_cfg() {
@@ -90,22 +105,26 @@ fi
 
 mkdir -p "${TARGET_DATA_DIR}"
 
-# Initialize metadata.sfs from the image's template if the data directory (volume) is empty.
+# Initialize the metadata from the image's template if the data directory (volume) is empty.
 # Every node of a new cluster starts from the same empty metadata. A node
 # wiped later has an older metadata version, so it cannot win an election
 # and resynchronizes from the leader as a shadow.
 if [ ! "$(ls -A "${TARGET_DATA_DIR}")" ]; then
-	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing 'metadata.sfs' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
-	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/metadata.sfs"
+	echo "Target data directory '${TARGET_DATA_DIR}' is empty. Initializing '${METADATA_FILE}' from image template '${IMAGE_METADATA_TEMPLATE_PATH}'..."
+	cp -v "${IMAGE_METADATA_TEMPLATE_PATH}" "${TARGET_DATA_DIR}/${METADATA_FILE}"
 fi
 
 # A lock left by an unclean shutdown blocks the master from starting.
 # Recovery happens on promotion, as leil-uraft-helper starts the new
-# leader with auto-recovery.
-if [ -f "${TARGET_DATA_DIR}/metadata.sfs.lock" ]; then
-	echo "Removing stale '${TARGET_DATA_DIR}/metadata.sfs.lock'..."
-	rm -f "${TARGET_DATA_DIR}/metadata.sfs.lock"
-fi
+# leader with auto-recovery. From LeilFS 5.14 on the lock is
+# metadata.leil.lock; a data directory that still has the old file names
+# keeps metadata.sfs.lock.
+for lock in "${TARGET_DATA_DIR}/metadata.sfs.lock" "${TARGET_DATA_DIR}/metadata.leil.lock"; do
+	if [ -f "${lock}" ]; then
+		echo "Removing stale '${lock}'..."
+		rm -f "${lock}"
+	fi
+done
 
 echo "Setting final ownership for '${TARGET_CONF_DIR}' and '${TARGET_DATA_DIR}' to '${SAUNAFS_USER}'..."
 chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_CONF_DIR}"
