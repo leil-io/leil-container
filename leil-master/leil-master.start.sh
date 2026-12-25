@@ -22,6 +22,35 @@ function chown_if_needed() {
 	fi
 }
 
+# LEIL_UID and LEIL_GID give the saunafs user of the image another uid and
+# gid, usually those of the saunafs user of the host. The service then runs
+# under them, and the mounted directories keep the owner they have on the
+# host. Without them the uid is whatever was free when the image was built.
+LEIL_UID="${LEIL_UID:-}"
+LEIL_GID="${LEIL_GID:-}"
+
+function use_given_ids() {
+	local id
+	for id in "${LEIL_UID}" "${LEIL_GID}"; do
+		if [ -n "${id}" ] && { [[ ! "${id}" =~ ^[0-9]+$ ]] || [ "${id}" -eq 0 ]; }; then
+			echo "ERROR: LEIL_UID and LEIL_GID must be numbers above 0, got '${id}'."
+			exit 1
+		fi
+	done
+	# Written to passwd and group directly: usermod would walk the home
+	# directory of the user, which is the data directory, to hand over its
+	# files
+	if [ -n "${LEIL_GID}" ]; then
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:)[0-9]+:/\\1${LEIL_GID}:/" /etc/group
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:[0-9]+:)[0-9]+:/\\1${LEIL_GID}:/" /etc/passwd
+	fi
+	if [ -n "${LEIL_UID}" ]; then
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:)[0-9]+:/\\1${LEIL_UID}:/" /etc/passwd
+	fi
+}
+
+use_given_ids
+
 echo "Ensuring LeilFS Master directories and configurations..."
 
 mkdir -p "${TARGET_CONF_DIR}"

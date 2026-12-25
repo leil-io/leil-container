@@ -146,6 +146,40 @@ function check_metalogger() {
 		docker exec leil-metalogger test -s /var/lib/leil/changelog_ml.sfs
 }
 
+IDS_METALOGGER=leil-metalogger-ids
+
+function remove_ids_metalogger() {
+	docker rm -f "${IDS_METALOGGER}" >/dev/null 2>&1 || true
+}
+
+# A metalogger only writes its changelog when the master sends changes, so
+# make one on every try.
+function ids_metalogger_got_changes() {
+	client touch "$(dirname "${TEST_FILE}")/given-ids" &&
+		docker exec "${IDS_METALOGGER}" test -s /var/lib/leil/changelog_ml.sfs
+}
+
+# With LEIL_UID and LEIL_GID a service runs under the given uid and gid, and
+# so do the files it writes.
+function check_given_ids() {
+	local image network ids
+	image="$(docker inspect -f '{{.Config.Image}}' leil-metalogger)"
+	network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' leil-metalogger)"
+	on_exit remove_ids_metalogger
+	remove_ids_metalogger
+	docker run -d --name "${IDS_METALOGGER}" --network "${network}" -e MASTER_HOST="${MASTER}" \
+		-e LEIL_UID=4242 -e LEIL_GID=4343 "${image}" >/dev/null
+	wait_for "a metalogger with LEIL_UID and LEIL_GID to receive changelogs" ids_metalogger_got_changes
+	# Effective uid and gid of the daemon, then the owner of a file it wrote
+	ids="$(docker exec "${IDS_METALOGGER}" sh -c \
+		"awk '/^Uid:/ { u = \$3 } /^Gid:/ { g = \$3 } END { print u, g }' /proc/1/status; stat -c '%u %g' /var/lib/leil/changelog_ml.sfs" | xargs)"
+	if [ "${ids}" != "4242 4343 4242 4343" ]; then
+		fail "with LEIL_UID=4242 and LEIL_GID=4343 the metalogger runs and writes as: ${ids}"
+	fi
+	echo "OK: a service runs under the given LEIL_UID and LEIL_GID"
+	remove_ids_metalogger
+}
+
 # A second client whose mount is shared with the host. Compose does not
 # manage it, so 'docker compose down' would leave it behind.
 HOST_CLIENT=leil-client-hostmount
@@ -232,6 +266,7 @@ client leil fileinfo "${TEST_FILE}"
 
 check_monitoring
 check_metalogger
+check_given_ids
 check_nfs
 check_nfs_read_only_default
 check_client_stops_cleanly
