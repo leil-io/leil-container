@@ -356,6 +356,13 @@ image is built and usually differs from the host's, so never mount the data
 directory of a master installed on the host: give each container a
 directory of its own.
 
+To run a service under another uid and gid, usually those of the `saunafs`
+user of the host (`id saunafs`), set `LEIL_UID` and `LEIL_GID`. The master,
+uRaft, metalogger and chunkserver images then give their `saunafs` user these
+ids before anything else, so the mounted directories keep the owner they have
+on the host, and files move between a packaged service and a container
+without a change of owner.
+
 ## Client Mount on the Host
 
 The client container can also provide the mount to the host, in place of

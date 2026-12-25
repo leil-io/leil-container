@@ -9,6 +9,48 @@ TARGET_DATA_DIR="/var/lib/leil"
 IMAGE_METADATA_TEMPLATE_PATH="/opt/leil/templates/metadata.sfs.empty"
 SAUNAFS_USER="saunafs"
 
+# Gives a directory tree to the saunafs user, unless all of it is theirs
+# already: a recursive chown on every start rewrites the owner of each file
+# for nothing.
+function chown_if_needed() {
+	local dir="${1}" foreign
+	# Assigned on its own, so that a failing find stops the start instead of
+	# passing for a tree with nothing to change
+	foreign="$(find "${dir}" \( ! -user "${SAUNAFS_USER}" -o ! -group "${SAUNAFS_USER}" \) -print -quit)"
+	if [ -n "${foreign}" ]; then
+		chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${dir}"
+	fi
+}
+
+# LEIL_UID and LEIL_GID give the saunafs user of the image another uid and
+# gid, usually those of the saunafs user of the host. The service then runs
+# under them, and the mounted directories keep the owner they have on the
+# host. Without them the uid is whatever was free when the image was built.
+LEIL_UID="${LEIL_UID:-}"
+LEIL_GID="${LEIL_GID:-}"
+
+function use_given_ids() {
+	local id
+	for id in "${LEIL_UID}" "${LEIL_GID}"; do
+		if [ -n "${id}" ] && { [[ ! "${id}" =~ ^[0-9]+$ ]] || [ "${id}" -eq 0 ]; }; then
+			echo "ERROR: LEIL_UID and LEIL_GID must be numbers above 0, got '${id}'."
+			exit 1
+		fi
+	done
+	# Written to passwd and group directly: usermod would walk the home
+	# directory of the user, which is the data directory, to hand over its
+	# files
+	if [ -n "${LEIL_GID}" ]; then
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:)[0-9]+:/\\1${LEIL_GID}:/" /etc/group
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:[0-9]+:)[0-9]+:/\\1${LEIL_GID}:/" /etc/passwd
+	fi
+	if [ -n "${LEIL_UID}" ]; then
+		sed -i -E "s/^(${SAUNAFS_USER}:[^:]*:)[0-9]+:/\\1${LEIL_UID}:/" /etc/passwd
+	fi
+}
+
+use_given_ids
+
 echo "Ensuring LeilFS Master directories and configurations..."
 
 mkdir -p "${TARGET_CONF_DIR}"
@@ -49,8 +91,8 @@ if [ -f "${TARGET_DATA_DIR}/metadata.sfs.lock" ]; then
 fi
 
 echo "Setting final ownership for '${TARGET_CONF_DIR}' and '${TARGET_DATA_DIR}' to '${SAUNAFS_USER}'..."
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_CONF_DIR}"
-chown -R "${SAUNAFS_USER}:${SAUNAFS_USER}" "${TARGET_DATA_DIR}"
+chown_if_needed "${TARGET_CONF_DIR}"
+chown_if_needed "${TARGET_DATA_DIR}"
 
 echo "Starting LeilFS Master..."
 # Using exec to replace the shell process with leil-master
