@@ -42,11 +42,15 @@ NFS_CLIENT_IMAGE=ubuntu:24.04
 source ci/lib.sh
 
 function check_monitoring() {
-	local page
+	local page uid
 	page="$(curl -fsS "${CGI_URL}")" || fail "CGI server is not reachable at ${CGI_URL}"
 	[ "$(grep -oE 'leil-chunkserver0[0-9]' <<< "${page}" | sort -u | wc -l)" -eq "${CHUNKSERVERS}" ] ||
 		fail "CGI server does not list ${CHUNKSERVERS} chunkservers"
 	echo "OK: CGI server lists ${CHUNKSERVERS} chunkservers"
+	# Read on its own, so that a failing lookup does not pass for a non-root user
+	uid="$(docker compose exec -T cgi id -u)" || fail "cannot read the user of the CGI server"
+	[ "${uid}" != 0 ] || fail "CGI server runs as root"
+	echo "OK: CGI server runs as an unprivileged user"
 }
 
 # A userspace NFS client (libnfs), so the test needs no NFS support in the
