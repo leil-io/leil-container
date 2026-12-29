@@ -38,8 +38,52 @@ READ_ONLY_GATEWAY=leil-nfs-ganesha-read-only
 # fails to write over NFSv4.
 NFS_CLIENT_IMAGE=ubuntu:24.04
 
+# A master without a bind mount, alone on the default bridge network
+BARE_MASTER=leil-master-bare
+BARE_MASTER_VOLUME=leil-master-bare-data
+
 # shellcheck source=ci/lib.sh
 source ci/lib.sh
+
+function check_master_admin() {
+	local status
+	# Not piped into 'grep -q', which would fail the pipeline with SIGPIPE
+	# under pipefail when grep exits before reading all the output.
+	status="$(docker compose exec -T master leil-admin metadataserver-status localhost 9421)" ||
+		fail "leil-admin in the master container does not reach the master"
+	grep -q master <<< "${status}" ||
+		fail "leil-admin in the master container does not report the state of the master"
+	echo "OK: leil-admin works in the master container"
+}
+
+function remove_bare_master() {
+	docker rm -f "${BARE_MASTER}" >/dev/null 2>&1 || true
+	docker volume rm "${BARE_MASTER_VOLUME}" >/dev/null 2>&1 || true
+}
+
+function bare_master_answers() {
+	local status
+	status="$(docker exec "${BARE_MASTER}" leil-admin metadataserver-status localhost 9421 2>/dev/null)" &&
+		grep -q master <<< "${status}"
+}
+
+# The data directory of the image is empty, so a master without a volume and
+# one on a new named volume, which Docker fills from the image, create their
+# metadata on request, like one on an empty bind mount.
+function check_master_without_bind_mount() {
+	local image
+	image="$(docker inspect -f '{{.Config.Image}}' leil-master)"
+	on_exit remove_bare_master
+	remove_bare_master
+	docker run -d --name "${BARE_MASTER}" -e CREATE_EMPTY_METADATA=1 "${image}" >/dev/null
+	wait_for "a master without a volume to start" bare_master_answers
+	remove_bare_master
+	docker run -d --name "${BARE_MASTER}" -e CREATE_EMPTY_METADATA=1 \
+		-v "${BARE_MASTER_VOLUME}:/var/lib/leil" "${image}" >/dev/null
+	wait_for "a master on a new named volume to start" bare_master_answers
+	remove_bare_master
+	echo "OK: the master starts without a volume and on a new named volume"
+}
 
 function check_monitoring() {
 	local page
@@ -230,6 +274,8 @@ write_file "${TEST_FILE}"
 checksum="$(file_checksum)"
 client leil fileinfo "${TEST_FILE}"
 
+check_master_admin
+check_master_without_bind_mount
 check_monitoring
 check_metalogger
 check_nfs

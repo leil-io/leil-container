@@ -330,6 +330,7 @@ Each `leil-uraft` container is configured through environment variables:
 | `URAFT_FLOATING_NETMASK` | `255.255.255.0` | Netmask of the floating IP |
 | `URAFT_FLOATING_IFACE` | `eth0` | Interface that carries the floating IP |
 | `URAFT_ELECTOR_MODE` | `0` | `1` makes the node vote only, without running a master |
+| `CREATE_EMPTY_METADATA` | `0` | `1` lets the node create empty metadata in an empty data directory |
 
 These settings are written to `leil-uraft.cfg` and `leil-master.cfg` on every
 start. The containers need the `NET_ADMIN` capability to move the floating IP.
@@ -388,6 +389,8 @@ This Docker deployment is designed for ease of use and demonstration.
 - **Automatic Initialization**: On first startup, each service (master, metalogger, chunkservers) will automatically:
     - Create necessary configuration files using defaults from the LeilFS packages (found in `/usr/share/doc/saunafs-*/examples/` within the containers).
     - Initialize their respective data directories.
+- **New metadata only on request**: `leil-master` and `leil-uraft` create empty metadata in an empty `/var/lib/leil` only when `CREATE_EMPTY_METADATA=1` is set, as both compose files here do. Without it they refuse to start on an empty directory, which outside a demo is more likely a wrong or missing volume than a new file system. Set it for the first start of a new file system, and for a uRaft node that has to rejoin without its metadata.
+- **Named volumes and no volume**: A new named volume, and a container without a volume, also start with an empty `/var/lib/leil`, so the same rule applies. A named volume first used with the 5.13.0-1 images still holds the `metadata.sfs.empty` those images kept there, and the master does not start on it: remove the volume and create it again. Running without a volume is only for testing, as the metadata is gone with the container.
 - **Persistent Data**: If you map Docker volumes to the standard LeilFS data and configuration paths (e.g., `/var/lib/leil/`, `/etc/leil/`), your data and custom configurations will persist across container restarts. If these mapped volumes are empty on first start, they will be initialized as described above.
 - **Chunkserver Storage**:
     - Chunkservers will look for mount points at `/mnt/hdd001`, `/mnt/hdd002`, etc.
