@@ -218,6 +218,64 @@ function check_client_stops_cleanly() {
 	remove_host_client
 }
 
+# While it waits for a master, the client is not leil-mount yet but the
+# start script, which has to stop on SIGTERM as well.
+WAITING_CLIENT=leil-client-waiting
+function check_client_stops_while_waiting() {
+	local network code
+	network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "${CLIENT}")"
+	on_exit 'docker rm -f "${WAITING_CLIENT}" >/dev/null 2>&1 || true'
+	docker rm -f "${WAITING_CLIENT}" >/dev/null 2>&1 || true
+	docker run -d --name "${WAITING_CLIENT}" --network "${network}" \
+		--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+		"${CLIENT_IMAGE}" /mnt/leil -H leil-no-such-master -P 9421 -S / >/dev/null
+	sleep 5
+	[ "$(docker inspect -f '{{.State.Running}}' "${WAITING_CLIENT}")" = true ] ||
+		fail "${WAITING_CLIENT} did not wait for a master that does not answer"
+	docker stop -t 30 "${WAITING_CLIENT}" >/dev/null
+	code="$(docker inspect -f '{{.State.ExitCode}}' "${WAITING_CLIENT}")"
+	[ "${code}" != 137 ] ||
+		fail "${WAITING_CLIENT} ignored SIGTERM while it waited for the master and was killed"
+	echo "OK: ${WAITING_CLIENT} stopped on SIGTERM while it waited for the master (exit code ${code})"
+	docker rm -f "${WAITING_CLIENT}" >/dev/null
+}
+
+function waiting_client_mounted() {
+	[ "$(docker inspect -f '{{.State.Running}}' "${WAITING_CLIENT}")" = true ] ||
+		fail "${WAITING_CLIENT} exited instead of waiting; see 'docker logs ${WAITING_CLIENT}'"
+	docker exec "${WAITING_CLIENT}" mountpoint -q /mnt/leil
+}
+
+# A client started while the master is down has to wait for it, and then to
+# hand over to the real mount: leil-mount as PID 1, and no throwaway mount
+# left behind.
+function check_client_waits_for_master() {
+	local network
+	network="$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{$name}}{{end}}' "${CLIENT}")"
+	on_exit 'docker rm -f "${WAITING_CLIENT}" >/dev/null 2>&1 || true'
+	docker rm -f "${WAITING_CLIENT}" >/dev/null 2>&1 || true
+
+	echo "Stopping the master..."
+	docker compose stop master
+	docker run -d --name "${WAITING_CLIENT}" --network "${network}" \
+		--device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined \
+		"${CLIENT_IMAGE}" /mnt/leil -H "${MASTER}" -P 9421 -S / >/dev/null
+	sleep 5
+	[ "$(docker inspect -f '{{.State.Running}}' "${WAITING_CLIENT}")" = true ] ||
+		fail "${WAITING_CLIENT} did not wait for the stopped master"
+
+	echo "Starting the master..."
+	docker compose start master
+	wait_for "${WAITING_CLIENT} to mount /mnt/leil once the master answers" waiting_client_mounted
+	[ "$(docker exec "${WAITING_CLIENT}" cat /proc/1/comm)" = leil-mount ] ||
+		fail "leil-mount is not PID 1 in ${WAITING_CLIENT} after the wait"
+	! docker exec "${WAITING_CLIENT}" grep -q ' /tmp/' /proc/mounts ||
+		fail "${WAITING_CLIENT} left its throwaway mount behind"
+	echo "OK: ${WAITING_CLIENT} waited for the master and handed over to leil-mount"
+	docker rm -f "${WAITING_CLIENT}" >/dev/null
+	wait_for_cluster
+}
+
 echo "Starting the cluster..."
 docker compose up -d
 wait_for_cluster
@@ -235,6 +293,8 @@ check_metalogger
 check_nfs
 check_nfs_read_only_default
 check_client_stops_cleanly
+check_client_stops_while_waiting
+check_client_waits_for_master
 
 echo "Restarting the cluster..."
 # Attached to the cluster's network, it would stop 'down' from removing it
