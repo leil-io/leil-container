@@ -404,7 +404,7 @@ data in `/var/lib/leil`, and both compose files mount
 A checkout that ran older images has its configuration and data under
 `./volumes/<service>/etc/saunafs` and `./volumes/<service>/var/lib/saunafs`,
 which the compose files no longer mount. Started as is, the master would
-find an empty data directory and initialize a new, empty `metadata.sfs`.
+find an empty data directory and initialize new, empty metadata.
 
 Before the first start with the new images, stop the cluster and rename
 those directories (the file names inside stay the same). `mv -T` fails
